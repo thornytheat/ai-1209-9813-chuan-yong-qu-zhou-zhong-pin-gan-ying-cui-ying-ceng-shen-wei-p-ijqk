@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crank-quench-depth"
+version = "1.0.0"
+description = "Marine crankshaft medium-frequency induction quench case-depth micro-batch shard alignment engine"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
