@@ -25,6 +25,7 @@ ROUTE_TABLE: Tuple[Dict[str, str], ...] = (
     {"method": "GET", "path": "/api/v1/quench/specs", "summary": "Active spec checkpoint, commits, and crack holds"},
     {"method": "POST", "path": "/api/v1/quench/commit", "summary": "Commit crankshaft induction scan batch"},
     {"method": "POST", "path": "/api/v1/quench/retract", "summary": "Retract late or faulty journal shard commit"},
+    {"method": "POST", "path": "/api/v1/quench/holds", "summary": "Apply late-arriving overheat isolation holds and invalidate old calibration"},
     {"method": "POST", "path": "/api/v1/quench/rollback", "summary": "Roll back active spec version and fence accumulators"},
 )
 
@@ -56,6 +57,8 @@ class QuenchRequestRouter:
                 return self._handle_commit(payload)
             if verb == "POST" and path == "/api/v1/quench/retract":
                 return self._handle_retract(payload)
+            if verb == "POST" and path == "/api/v1/quench/holds":
+                return self._handle_late_holds(payload)
             if verb == "POST" and path == "/api/v1/quench/rollback":
                 return self._handle_rollback(payload)
             return int(HTTPStatus.NOT_FOUND), {"error": "route_not_found", "method": verb, "path": path}
@@ -93,6 +96,21 @@ class QuenchRequestRouter:
             raise ValueError("batch_key is required")
         result = self._engine.retract_batch(batch_key, self._opt_int(payload, "expected_spec_version"), str(payload.get("note", "")))
         return int(HTTPStatus.OK), result
+
+    def _handle_late_holds(self, payload: Mapping[str, object]) -> Tuple[int, Dict[str, object]]:
+        batch_key = str(payload.get("batch_key", "")).strip()
+        if not batch_key:
+            raise ValueError("batch_key is required")
+        raw_ids = payload.get("record_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            raise ValueError("record_ids must be a non-empty JSON list")
+        record_ids = [str(rid) for rid in raw_ids]
+        result = self._engine.apply_late_holds(
+            batch_key, record_ids, self._opt_int(payload, "expected_spec_version"), str(payload.get("note", ""))
+        )
+        # Idempotent replay (all records already held) returns 200; newly applied holds return 201.
+        status = HTTPStatus.OK if result.get("idempotent_replay") else HTTPStatus.CREATED
+        return int(status), result
 
     def _handle_rollback(self, payload: Mapping[str, object]) -> Tuple[int, Dict[str, object]]:
         if payload.get("target_version") is None:

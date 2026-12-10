@@ -106,6 +106,35 @@ class CrackRiskGateService:
             reasons.append("stress_prob_exceeded")
         return "+".join(reasons)
 
+    def hard_quarantine_reasons(self, sample: NormalizedJournalSample) -> str:
+        """Physical-limit quarantine reasons that depend only on raw sensor values.
+
+        These rules never depend on z-scores or on any cross-record distribution, so they
+        can be evaluated *before* calibration moments are fitted. Records flagged here must
+        be excluded from the global calibration baseline so overheated journals cannot skew
+        the standardized features of the good journals in the same lot.
+        """
+        return self._quarantine_reasons(sample, prob=0.0)
+
+    def classify_hard_quarantine(self, samples: Sequence[NormalizedJournalSample]) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+        """Split samples into (admitted_candidate_record_ids, hard_hold_record_ids).
+
+        The split is based exclusively on deterministic raw-value physical thresholds and is
+        therefore independent of batching, ordering, and normalization statistics.
+        """
+        ordered = sorted(
+            samples,
+            key=lambda s: (s.coil_zone, s.throw_id, s.journal_kind, s.pass_index, s.scan_ts_ms, s.record_id),
+        )
+        admitted: List[str] = []
+        held: List[str] = []
+        for smp in ordered:
+            if self.hard_quarantine_reasons(smp):
+                held.append(smp.record_id)
+            else:
+                admitted.append(smp.record_id)
+        return tuple(admitted), tuple(held)
+
     def evaluate(
         self,
         samples: Sequence[NormalizedJournalSample],

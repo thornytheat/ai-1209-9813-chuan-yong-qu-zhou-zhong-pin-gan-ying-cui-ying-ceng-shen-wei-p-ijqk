@@ -3,6 +3,7 @@
 from crank_quench_depth.quench_wal_store.contracts import (
     CommitRecord,
     IdempotencyConflictError,
+    LateHoldReceipt,
     LedgerError,
     OptimisticLockError,
     QuenchSpecCheckpoint,
@@ -15,6 +16,7 @@ from crank_quench_depth.quench_wal_store.service import QuenchWalStoreService
 __all__ = [
     "CommitRecord",
     "IdempotencyConflictError",
+    "LateHoldReceipt",
     "LedgerError",
     "OptimisticLockError",
     "QuenchSpecCheckpoint",

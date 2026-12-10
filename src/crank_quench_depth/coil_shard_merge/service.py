@@ -96,8 +96,11 @@ def _build_digest(
     denom = total_w.value
     global_depth = (total_depth.value / denom) if (total_active > 0 and denom > 0.0) else 0.0
     global_pyro = (total_pyro.value / denom) if (total_active > 0 and denom > 0.0) else 0.0
+    # The parity fingerprint covers only numerical content, deliberately excluding the monotonic
+    # spec_version fence label so that the same admitted record set reduced under different fence
+    # generations (full batch vs split/shard/out-of-order submissions) yields the same parity.
     payload = {
-        "spec_version": spec_version, "total_active": total_active, "total_weight": round(denom, 12),
+        "total_active": total_active, "total_weight": round(denom, 12),
         "global_mean_depth_mm": round(global_depth, 12), "global_mean_pyro_c": round(global_pyro, 12),
         "zone_means_mm": zone_means,
     }
@@ -129,6 +132,23 @@ class CoilShardMergeService:
         if reset_state:
             self._zones.clear()
             self._applied_fragments.clear()
+
+    def adopt_state(
+        self,
+        new_spec_version: int,
+        zones: Mapping[str, CoilZoneBucket],
+        applied_fragments: Mapping[str, "ShardFragment"],
+    ) -> None:
+        """Adopt precomputed canonical buckets under a new fence version without recomputing them.
+
+        Used on the commit path where a throwaway reducer already produced the exact canonical
+        zone state, avoiding a second O(N) reduction when syncing the live merger's fence version.
+        """
+        if new_spec_version < 1:
+            raise ValueError("new_spec_version must be >= 1")
+        self._active_spec_version = new_spec_version
+        self._zones = dict(zones)
+        self._applied_fragments = dict(applied_fragments)
 
     def _build_fragment_items(
         self,

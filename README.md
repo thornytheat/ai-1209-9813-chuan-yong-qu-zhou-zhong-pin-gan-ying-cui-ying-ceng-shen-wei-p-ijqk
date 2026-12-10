@@ -37,11 +37,12 @@ PYTHONPATH=src python3 -m crank_quench_depth.cli serve --host 127.0.0.1 --port 8
 | 子包目录 | 职责说明 |
 | --- | --- |
 | `journal_scan_in` | 主轴颈/曲柄销感应扫描接入、热循环因果时间窗截断、空冷/填充/禁用/哨兵槽位零贡献隔离、按曲拐-轴颈-感应圈规范排序 |
-| `case_depth_norm` | 感应频率、淬火喷淋压力与高温计温度偏移中心化精确标准化、零方差与空曲拐保护、极端热梯度安全权重缩放 |
-| `coil_shard_merge` | 双分量 `(hi, lo)` 补偿对与按感应圈分区排序的规范归约器，保障任意切分/乱序一致及迟到分片精确抵消 |
+| `calibration_ledger` | 全局、结合律可合并的淬硬层深校准注册表：仅基于在册良件（已剔除隔离件）维护补偿加权矩与对数域热梯度配分，保证分批/分圈/乱序提交与干净整批严格同值，支持检查点持久化与历史恢复 |
+| `case_depth_norm` | 感应频率、淬火喷淋压力与高温计温度偏移中心化精确标准化、零方差与空曲拐保护、极端热梯度安全权重缩放（Decimal 高精度诊断路径） |
+| `coil_shard_merge` | 双分量 `(hi, lo)` 补偿对与按感应圈分区排序的规范归约器，保障任意切分/乱序一致及迟到分片精确抵消；奇偶校验 SHA 仅覆盖数值内容、不含单调围栏版本 |
 | `inductor_grad_acc` | 淬硬层深预测模型微批梯度累计、有效全批归约后全局 L2 范数裁剪、扫频遍次学习率衰减与工艺规格版本围栏 |
-| `crack_risk_gate` | 过热与淬火裂纹异常轴颈分片衰减与隔离门控、极端热应力分值防上溢/下溢对数域归一化、过期规格版本拒绝 |
-| `quench_wal_store` | SQLite WAL 持久化检查点账本（`quench_specs`、`journal_commits`、`crack_holds`），支持 `BEGIN IMMEDIATE` 乐观锁、幂等键、撤销与单调版本回滚 |
+| `crack_risk_gate` | 两阶段门控：先按原始物理阈值做与统计无关的硬隔离（过热轴颈不进入校准基线），再做全局软衰减/隔离；含极端热应力分值防上溢/下溢对数域归一化与过期规格版本拒绝 |
+| `quench_wal_store` | SQLite WAL 持久化检查点账本（`quench_specs` 同点持久化模型/分片/校准、`journal_commits`、`crack_holds` 含 `origin` 来源），支持 `BEGIN IMMEDIATE` 乐观锁、幂等键、整批撤销、迟到隔离与单调版本回滚 |
 | `hardness_verifier` | 单条/微批/全批/乱序/多感应圈/填充六拓扑数值对齐校验、故障回放验证与 `tracemalloc` 线性内存基线探测 |
 
 顶层编排与接口层：
@@ -58,6 +59,7 @@ PYTHONPATH=src python3 -m crank_quench_depth.cli serve --host 127.0.0.1 --port 8
 | `GET` | `/api/v1/quench/specs` | 查询当前激活检查点、历史版本链、提交日志与活跃裂纹隔离单 |
 | `POST` | `/api/v1/quench/commit` | 提交曲轴中频扫描批次（支持 `expected_spec_version` 乐观锁与 `batch_key` 幂等重放） |
 | `POST` | `/api/v1/quench/retract` | 撤销迟到或异常的感应分片提交并精确抵消其分片贡献 |
+| `POST` | `/api/v1/quench/holds` | 迟到过热隔离记录生效，失效受影响旧校准并重算，无关轴颈结果不变 |
 | `POST` | `/api/v1/quench/rollback` | 回滚至历史检查点并递增单调围栏版本号，隔离过期下游累计器 |
 
 ## 后续演进方向（二期规划）

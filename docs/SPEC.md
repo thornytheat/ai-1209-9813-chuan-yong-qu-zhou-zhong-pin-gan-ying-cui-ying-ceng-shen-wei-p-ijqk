@@ -25,13 +25,14 @@
 ## 2. 数据库表契约（SQLite WAL）
 
 ### 2.1 `quench_specs`
-存储工艺规格与模型/分片检查点版本链：
+存储工艺规格与模型/分片/校准检查点版本链：
 - `spec_version INTEGER PRIMARY KEY`（单调递增，初始化为 `1`）
 - `parent_version INTEGER NOT NULL`
-- `event_kind TEXT NOT NULL`（`init` / `commit` / `retract` / `rollback`）
+- `event_kind TEXT NOT NULL`（`init` / `commit` / `retract` / `hold` / `rollback`）
 - `target_rollback_version INTEGER`（仅回滚事件非空）
 - `model_json TEXT NOT NULL`（序列化 `InductorModelState`）
 - `shard_digest_json TEXT NOT NULL`（序列化 `CoilShardDigest`）
+- `calibration_json TEXT NOT NULL`（序列化全局 `CalibrationState`，与模型/分片同检查点持久化）
 - `is_active INTEGER NOT NULL`（任意时刻仅一条激活记录为 `1`）
 - `created_at_ms INTEGER NOT NULL`
 - `note TEXT NOT NULL`
@@ -64,6 +65,7 @@
 - `stress_prob REAL NOT NULL`
 - `reason TEXT NOT NULL`
 - `status TEXT NOT NULL`（`active` / `superseded`）
+- `origin TEXT NOT NULL`（`commit`：提交期硬隔离；`late_hold`：迟到隔离记录）
 
 ## 3. HTTP 接口契约
 
@@ -83,6 +85,11 @@
 ### `POST /api/v1/quench/retract`
 - 请求体：`{"batch_key": "...", "expected_spec_version": 2, "note": "..."}`
 - 返回 `200 OK`：包含 `previous_spec_version`、`new_spec_version`、`already_retracted` 与更新后的 `checkpoint`。
+
+### `POST /api/v1/quench/holds`
+- 请求体：`{"batch_key": "...", "record_ids": ["..."], "expected_spec_version": 2, "note": "..."}`
+- 迟到过热/裂纹隔离记录生效：受影响的旧校准在新单调 `spec_version` 下失效并重算，无关轴颈结果保持不变。
+- 首次隔离返回 `201 Created`（含 `newly_held_record_ids`、`affected_record_count`、`unaffected_active_count`）；全部记录已隔离的幂等重放返回 `200 OK`（`idempotent_replay: true`）；未知批次或记录返回 `4xx`。
 
 ### `POST /api/v1/quench/rollback`
 - 请求体：`{"target_version": 1, "expected_spec_version": 2, "reason": "..."}`

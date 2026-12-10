@@ -22,7 +22,7 @@ class IdempotencyConflictError(LedgerError):
 
 @dataclass(frozen=True)
 class QuenchSpecCheckpoint:
-    """Versioned checkpoint row in quench_specs capturing model and shard parity state."""
+    """Versioned checkpoint row in quench_specs capturing model, shard, and calibration state."""
 
     spec_version: int
     parent_version: int
@@ -30,7 +30,8 @@ class QuenchSpecCheckpoint:
     target_rollback_version: int | None
     model_state: InductorModelState
     shard_digest: Dict[str, object]
-    created_at_ms: int
+    calibration: Dict[str, object] = field(default_factory=dict)
+    created_at_ms: int = 0
     note: str = ""
 
     def to_dict(self) -> Dict[str, object]:
@@ -41,6 +42,7 @@ class QuenchSpecCheckpoint:
             "target_rollback_version": self.target_rollback_version,
             "model_state": self.model_state.to_dict(),
             "shard_digest": self.shard_digest,
+            "calibration": self.calibration,
             "created_at_ms": self.created_at_ms,
             "note": self.note,
         }
@@ -107,3 +109,26 @@ class RollbackReceipt:
     new_spec_version: int
     invalidated_batch_keys: Tuple[str, ...] = field(default_factory=tuple)
     checkpoint: QuenchSpecCheckpoint | None = None
+
+
+@dataclass(frozen=True)
+class LateHoldReceipt:
+    """Receipt returned when late-arriving quarantine holds invalidate an old calibration."""
+
+    batch_key: str
+    previous_spec_version: int
+    new_spec_version: int
+    newly_held_record_ids: Tuple[str, ...]
+    already_held_record_ids: Tuple[str, ...]
+    checkpoint: QuenchSpecCheckpoint
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "batch_key": self.batch_key,
+            "previous_spec_version": self.previous_spec_version,
+            "new_spec_version": self.new_spec_version,
+            "newly_held_record_ids": list(self.newly_held_record_ids),
+            "already_held_record_ids": list(self.already_held_record_ids),
+            "idempotent_replay": not bool(self.newly_held_record_ids),
+            "checkpoint": self.checkpoint.to_dict(),
+        }
